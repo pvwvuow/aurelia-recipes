@@ -1,10 +1,10 @@
 ## Interface: 11509, 20506, 38002, 50504, 120105, 120107, 16001
 ## Title: Aurelia: Recipe Tracker
 ## Notes: Which of your characters knows or can learn a recipe, and who can craft an item, right in the tooltip. /recipes
-## Version: 1.0.0
+## Version: 1.0.1
 ## Author: Aurelia
 ## SavedVariables: AureliaRecipesDB
-## IconTexture: Interface\Icons\INV_Scroll_03
+## IconTexture: Interface\AddOns\AureliaRecipes\media\aurelia
 ## AddonCompartmentFunc: AureliaRecipes_OnAddonCompartmentClick
 ## X-License: MIT
 ## X-Website: https://github.com/pvwvuow/aurelia-recipes
