@@ -9,6 +9,7 @@
 ## X-License: MIT
 ## X-Website: https://github.com/pvwvuow/aurelia-recipes
 ## X-CF-Name: Recipe Tracker for Alts: Aurelia
+## X-Curse-Project-ID: 1856673
 ## Category: Professions
 
 Kit.lua
