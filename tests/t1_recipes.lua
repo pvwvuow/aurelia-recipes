@@ -32,6 +32,12 @@ W.ok(all:find("Known by", 1, true) and all:find("Testchar", 1, true), "known by 
 W.ok(all:find("Can learn now", 1, true) and all:find("Highalt", 1, true), "Highalt can learn it")
 W.ok(all:find("Needs more skill", 1, true) and all:find("200/260", 1, true), "Lowalt needs more skill")
 
+-- Retail names the expansion: "Requires Outland Tailoring (300)" must still find Tailoring
+local exp = table.concat(ns.TooltipFor(14468, { "Pattern: Runecloth Bag", "Requires Outland Tailoring (300)" }), "\n")
+W.ok(exp:find("Has the profession", 1, true) and exp:find("Highalt", 1, true) and exp:find("Lowalt", 1, true),
+  "an expansion-qualified requirement still finds the profession")
+W.ok(not exp:find("None of your characters", 1, true), "and does not claim nobody has it")
+
 local lines = W.showItem(GameTooltip, 14468)
 W.ok(table.concat(lines, "\n"):find("Highalt", 1, true), "the real tooltip shows it too")
 local crafted = table.concat(ns.TooltipFor(14046, { "Runecloth Bag" }), "\n")
