@@ -52,6 +52,16 @@ function K.Secret(v)
   return issecretvalue ~= nil and issecretvalue(v) or false
 end
 
+-- A table that may be read. Midnight and WoW Forever can hand out secret tables, and indexing
+-- one raises an error.
+function K.Readable(t)
+  if type(t) ~= "table" then return false end
+  if K.Secret(t) then return false end
+  if canaccesstable == nil then return true end
+  local ok, yes = pcall(canaccesstable, t)
+  return ok and yes == true
+end
+
 function K.Hex(r, g, b)
   return format("ff%02x%02x%02x", floor((r or 1) * 255 + 0.5), floor((g or 1) * 255 + 0.5), floor((b or 1) * 255 + 0.5))
 end
@@ -139,8 +149,10 @@ end
 function K.HookItemTooltip(fn)
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt, data)
-      if not tt or type(data) ~= "table" or K.Secret(data.id) then return end
-      if type(data.id) == "number" then fn(tt, data.id, data) end
+      if not tt or not K.Readable(data) then return end
+      local id = data.id
+      if K.Secret(id) or type(id) ~= "number" then return end
+      fn(tt, id, data)
     end)
     return
   end
@@ -150,6 +162,7 @@ function K.HookItemTooltip(fn)
     tt:HookScript("OnTooltipSetItem", function(self)
       if self[key] then return end
       local _, link = self:GetItem()
+      if K.Secret(link) then return end
       local id = K.IDFromLink(link)
       if id then
         self[key] = true
@@ -164,10 +177,12 @@ end
 
 function K.TooltipLines(tt, data)
   local out = {}
-  if type(data) == "table" and type(data.lines) == "table" then
+  if K.Readable(data) and K.Readable(data.lines) then
     for _, l in ipairs(data.lines) do
-      local t = l.leftText
-      if type(t) == "string" and not K.Secret(t) then out[#out + 1] = t end
+      if K.Readable(l) then
+        local t = l.leftText
+        if type(t) == "string" and not K.Secret(t) then out[#out + 1] = t end
+      end
     end
     if #out > 0 then return out end
   end
@@ -183,7 +198,8 @@ function K.TooltipLines(tt, data)
 end
 
 -- Asks the game for /played without the two chat lines it prints. Shared by all Aurelia addons
--- through one global, so two of them asking at login never leave the chat function swapped.
+-- through one global, so two of them asking at login never leave a chat function swapped.
+-- Classic prints through ChatFrame_DisplayTimePlayed, Midnight through ChatFrameUtil.
 function K.RequestPlayed()
   if not RequestTimePlayed then return end
   local S = _G.AureliaPlayedHush
@@ -193,16 +209,25 @@ function K.RequestPlayed()
   end
   if (S.until_ or 0) > GetTime() then return end
   S.until_ = GetTime() + 5
-  local orig = _G.ChatFrame_DisplayTimePlayed
-  if type(orig) == "function" and not S.orig then
-    S.orig = orig
-    _G.ChatFrame_DisplayTimePlayed = function() end
-    C_Timer.After(3, function()
-      if S.orig then
-        _G.ChatFrame_DisplayTimePlayed = S.orig
-        S.orig = nil
+  if not S.saved then
+    local saved, stub = {}, function() end
+    local function hush(tbl, key)
+      if type(tbl) == "table" and type(tbl[key]) == "function" then
+        saved[#saved + 1] = { tbl, key, tbl[key] }
+        tbl[key] = stub
       end
-    end)
+    end
+    hush(_G, "ChatFrame_DisplayTimePlayed")
+    hush(_G.ChatFrameUtil, "DisplayTimePlayed")
+    if #saved > 0 then
+      S.saved = saved
+      C_Timer.After(3, function()
+        for _, s in ipairs(saved) do
+          if s[1][s[2]] == stub then s[1][s[2]] = s[3] end
+        end
+        S.saved = nil
+      end)
+    end
   end
   RequestTimePlayed()
 end
@@ -341,6 +366,13 @@ function K.Input(parent, w, placeholder, onChange)
   return e
 end
 
+-- the one dropdown of this addon (K.Menu) and the full-screen click catcher behind it
+local menu, catcher
+function K.CloseMenu()
+  if menu then menu:Hide() end
+  if catcher then catcher:Hide() end
+end
+
 function K.Window(name, title, w, h, pos)
   local f = CreateFrame("Frame", name, UIParent)
   f:SetSize(w, h)
@@ -358,6 +390,8 @@ function K.Window(name, title, w, h, pos)
       pos.p, pos.rp, pos.x, pos.y = p, rp, x, y
     end
   end)
+  -- Escape or x closes the window: an open dropdown must not stay behind and eat the next click
+  f:HookScript("OnHide", function() K.CloseMenu() end)
   f:ClearAllPoints()
   if pos and pos.p then
     f:SetPoint(pos.p, UIParent, pos.rp or pos.p, pos.x or 0, pos.y or 0)
@@ -492,7 +526,6 @@ function K.Row(parent)
   return r
 end
 
-local menu, catcher
 function K.Menu(anchor, items)
   if not menu then
     catcher = CreateFrame("Button", nil, UIParent)
@@ -507,10 +540,7 @@ function K.Menu(anchor, items)
     K.Border(menu, C.line)
     menu.buttons = {}
     menu:Hide()
-    catcher:SetScript("OnClick", function()
-      menu:Hide()
-      catcher:Hide()
-    end)
+    catcher:SetScript("OnClick", function() K.CloseMenu() end)
   end
   local w = 140
   for i, it in ipairs(items) do
@@ -529,8 +559,7 @@ function K.Menu(anchor, items)
     b:SetPoint("RIGHT", menu, "RIGHT", -1, 0)
     b.fs:SetText((it.checked and "|cffe6c77a+|r " or "  ") .. tostring(it.text))
     b:SetScript("OnClick", function()
-      menu:Hide()
-      catcher:Hide()
+      K.CloseMenu()
       if it.func then it.func() end
     end)
     b:Show()
