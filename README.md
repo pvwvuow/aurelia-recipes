@@ -1,24 +1,49 @@
+<p align="center"><img src="docs/img/cover.jpg" alt="Recipe Tracker for Alts: Aurelia" width="100%"></p>
+
 # Recipe Tracker for Alts: Aurelia
 
-"Does one of my alts already know this pattern?" Hover the recipe and see it. Part of the Aurelia
-family: plain, fast, no libraries.
+<img src="docs/img/poster.jpg" alt="poster" width="280" align="right">
 
-## What it does
+**Does one of my alts already know this pattern?** Hover it.
 
-- **Recipe tooltips**: *Known by* (green), *Can learn now* (gold, with their skill) and *Needs
-  more skill* (orange, with skill/required) for every character with that profession.
-- **Crafted item tooltips**: *Crafted by* with each character who can make it.
-- **Search**: type part of a recipe name and see who knows it.
-- **Professions**: every character's professions, skill and number of recipes.
+Recipe Tracker remembers the professions of every character you play and answers the two questions
+every crafter asks: who knows this recipe, and who can make this item.
 
-Open each profession window once per character so it can record the recipes (it updates by
-itself every time you open it again).
+## Features
+
+- **Recipe tooltips**: Known by, Can learn now (with skill), Needs more skill (skill/required), for
+  every character you play
+- **Crafted items**: who can craft it, right in the item tooltip
+- **Search** every recipe your characters know
+- **Professions overview**: skill and recipe count per character
+- Classic Era Enchanting included
 
 ## Commands
 
-- `/recipes` open the window (also the minimap button and the Retail addon compartment)
-- `/recipes find <name>` search
-- `/recipes tooltip` tooltip lines on/off
-- `/recipes minimap` minimap button on/off
+| command | does |
+|---|---|
+| `/recipes` | opens the window |
 
-MIT licensed. Source: https://github.com/pvwvuow/aurelia-recipes
+Open each profession window once per character and it is recorded.
+
+## Game versions
+
+Retail, Classic Era, the Anniversary and progression Classic realms, and WoW Forever, from one zip.
+
+## Install
+
+CurseForge app, or unzip into `World of Warcraft/<flavor>/Interface/AddOns/`.
+
+<br clear="right">
+
+---
+
+<img src="docs/img/aurelia-logo.png" alt="Aurelia" width="88" align="left">
+
+**Aurelia** is a small family of quiet, well-made addons: Mouse Cursor, Emote Wheel, Bag Notebook,
+Alt Tracker, Addon Profiler, Reset Timers, Recipe Tracker and Character Journal.
+One look, no libraries, no clutter.
+
+<br clear="left">
+
+MIT license.
