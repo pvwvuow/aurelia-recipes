@@ -29,11 +29,20 @@ function ns.Label(key)
   return K.Colored(name, K.ClassHex(c.class))
 end
 
+-- The requirement text can name the profession alone ("Alchemy", Classic) or with its expansion
+-- ("Khaz Algar Alchemy", "Outland Alchemy", in any word order on other locales).
+-- Returns the profession, then how its skill is known:
+--   "base"  the requirement is the profession itself, p.rank applies
+--   "child" the requirement is the expansion we scanned, p.childRank applies
+--   "other" another expansion of a profession the character has: skill unknown
 function ns.FindProf(c, prof)
-  if not c.profs then return nil end
-  if c.profs[prof] then return c.profs[prof], false end
+  if not c.profs or type(prof) ~= "string" then return nil end
+  if c.profs[prof] then return c.profs[prof], "base" end
   for _, p in pairs(c.profs) do
-    if p.child == prof then return p, true end
+    if p.child == prof then return p, "child" end
+  end
+  for pname, p in pairs(c.profs) do
+    if type(pname) == "string" and pname ~= "" and prof:find(pname, 1, true) then return p, "other" end
   end
   return nil
 end
@@ -168,7 +177,7 @@ end
 function ns.Requirement(lines)
   for _, l in ipairs(lines) do
     local prof, lvl = strtrim(K.Plain(l)):match(ns.reqPattern)
-    if prof then return prof, tonumber(lvl) end
+    if prof then return strtrim(prof), tonumber(lvl) end
   end
 end
 
@@ -187,7 +196,7 @@ function ns.TooltipFor(id, lines)
       rname = strtrim(rname)
       local prof, req = ns.Requirement(lines)
       local entry = ns.index.byName[rname:lower()]
-      local knownBy, known, can, low = {}, {}, {}, {}
+      local knownBy, known, can, low, has = {}, {}, {}, {}, {}
       if entry then
         for _, w in ipairs(entry.who) do
           if not knownBy[w.key] then
@@ -199,9 +208,11 @@ function ns.TooltipFor(id, lines)
       if prof then
         for key, c in pairs(db.chars) do
           if not knownBy[key] then
-            local p, isChild = ns.FindProf(c, prof)
-            if p then
-              local rank = (isChild and p.childRank or p.rank) or 0
+            local p, how = ns.FindProf(c, prof)
+            if p and how == "other" then
+              has[#has + 1] = ns.Label(key)
+            elseif p then
+              local rank = ((how == "child") and p.childRank or p.rank) or 0
               if not req or rank >= req then
                 can[#can + 1] = ns.Label(key) .. " (" .. rank .. ")"
               else
@@ -214,7 +225,8 @@ function ns.TooltipFor(id, lines)
       if #known > 0 then out[#out + 1] = "|cff80d080Known by:|r " .. table.concat(Sorted(known), ", ") end
       if #can > 0 then out[#out + 1] = "|cffe6c77aCan learn now:|r " .. table.concat(Sorted(can), ", ") end
       if #low > 0 then out[#out + 1] = "|cfff2a659Needs more skill:|r " .. table.concat(Sorted(low), ", ") end
-      if #known == 0 and #can == 0 and #low == 0 and prof then
+      if #has > 0 then out[#out + 1] = "|cffa0a0a0Has the profession:|r " .. table.concat(Sorted(has), ", ") end
+      if #known == 0 and #can == 0 and #low == 0 and #has == 0 and prof then
         out[#out + 1] = "|cff999999None of your characters has " .. prof .. "|r"
       end
     end
