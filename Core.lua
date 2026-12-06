@@ -10,7 +10,7 @@ local DEFAULTS = {
 }
 
 local db, cur
-ns.index = { byName = {}, craft = {} }
+ns.index = { byName = {}, craft = {}, count = 0 }
 ns.reqPattern = K.Pattern(ITEM_MIN_SKILL or "Requires %s (%d)")
 
 function ns.Prof(name)
@@ -19,6 +19,7 @@ function ns.Prof(name)
     p = { recipes = {} }
     cur.profs[name] = p
   end
+  p.recipes = p.recipes or {}
   return p
 end
 
@@ -37,18 +38,21 @@ end
 --   "other" another expansion of a profession the character has: skill unknown
 function ns.FindProf(c, prof)
   if not c.profs or type(prof) ~= "string" then return nil end
-  if c.profs[prof] then return c.profs[prof], "base" end
+  local want = prof:lower()
+  for pname, p in pairs(c.profs) do
+    if type(pname) == "string" and pname:lower() == want then return p, "base" end
+  end
   for _, p in pairs(c.profs) do
-    if p.child == prof then return p, "child" end
+    if type(p.child) == "string" and p.child:lower() == want then return p, "child" end
   end
   for pname, p in pairs(c.profs) do
-    if type(pname) == "string" and pname ~= "" and prof:find(pname, 1, true) then return p, "other" end
+    if type(pname) == "string" and pname ~= "" and want:find(pname:lower(), 1, true) then return p, "other" end
   end
   return nil
 end
 
 function ns.Rebuild()
-  local byName, craft = {}, {}
+  local byName, craft, count = {}, {}, 0
   for key, c in pairs(db.chars) do
     for pname, p in pairs(c.profs or {}) do
       for rname, item in pairs(p.recipes or {}) do
@@ -57,6 +61,7 @@ function ns.Rebuild()
         if not e then
           e = { name = rname, who = {} }
           byName[l] = e
+          count = count + 1
         end
         e.who[#e.who + 1] = { key = key, prof = pname }
         if type(item) == "number" then
@@ -66,60 +71,114 @@ function ns.Rebuild()
       end
     end
   end
-  ns.index.byName, ns.index.craft = byName, craft
+  ns.index.byName, ns.index.craft, ns.index.count = byName, craft, count
+end
+
+-- How many characters and professions have recipes recorded (for the empty states).
+function ns.Recorded()
+  local chars, profs = 0, 0
+  for _, c in pairs(db.chars) do
+    local any = false
+    for _, p in pairs(c.profs or {}) do
+      if next(p.recipes or {}) then
+        profs = profs + 1
+        any = true
+      end
+    end
+    if any then chars = chars + 1 end
+  end
+  return chars, profs
 end
 
 -- scanning ------------------------------------------------------------------------------------
--- Retail: C_TradeSkillUI. Returns true when it scanned something.
+-- Modern clients: C_TradeSkillUI. Returns true only when it really read this profession; any
+-- other answer lets the classic scanner try, and the next trade skill event tries again.
 local function ScanRetail()
   local T = C_TradeSkillUI
-  if not T or not T.GetAllRecipeIDs or not T.GetRecipeInfo or not T.GetBaseProfessionInfo then return false end
+  if type(T) ~= "table" or type(T.GetAllRecipeIDs) ~= "function" or type(T.GetRecipeInfo) ~= "function"
+    or type(T.GetBaseProfessionInfo) ~= "function" then return false end
+  -- someone else's profession, a guild list or an NPC crafting order: never record it
   if (T.IsTradeSkillLinked and T.IsTradeSkillLinked()) or (T.IsTradeSkillGuild and T.IsTradeSkillGuild())
     or (T.IsNPCCrafting and T.IsNPCCrafting()) then return true end
-  if T.IsTradeSkillReady and not T.IsTradeSkillReady() then return true end
-  local base = T.GetBaseProfessionInfo()
-  local prof = type(base) == "table" and base.professionName
-  if type(prof) ~= "string" or prof == "" then return false end
+  if T.IsTradeSkillReady then
+    local ok, ready = pcall(T.IsTradeSkillReady)
+    if not ok or not ready then return false end
+  end
+  local okb, base = pcall(T.GetBaseProfessionInfo)
+  if not okb or not K.Readable(base) then return false end
+  local prof = base.professionName
+  if type(prof) ~= "string" or prof == "" or K.Secret(prof) then return false end
+  local oki, ids = pcall(T.GetAllRecipeIDs)
+  if not oki or type(ids) ~= "table" or #ids == 0 then return false end
   local p = ns.Prof(prof)
   p.rank, p.max = base.skillLevel, base.maxSkillLevel
-  local child = T.GetChildProfessionInfo and T.GetChildProfessionInfo()
-  if type(child) == "table" and type(child.professionName) == "string" and child.professionName ~= prof then
-    p.child, p.childRank, p.childMax = child.professionName, child.skillLevel, child.maxSkillLevel
+  if T.GetChildProfessionInfo then
+    local okc, child = pcall(T.GetChildProfessionInfo)
+    if okc and K.Readable(child) and type(child.professionName) == "string" and child.professionName ~= prof then
+      p.child, p.childRank, p.childMax = child.professionName, child.skillLevel, child.maxSkillLevel
+    end
   end
-  for _, rid in ipairs(T.GetAllRecipeIDs() or {}) do
-    local r = T.GetRecipeInfo(rid)
-    if type(r) == "table" and r.learned and type(r.name) == "string" then
+  local n = 0
+  for _, rid in ipairs(ids) do
+    local okr, r = pcall(T.GetRecipeInfo, rid)
+    if okr and K.Readable(r) and r.learned and type(r.name) == "string" and not K.Secret(r.name) then
+      n = n + 1
       if p.recipes[r.name] == nil or p.recipes[r.name] == true then
         local id
         if T.GetRecipeOutputItemData then
           local ok, out = pcall(T.GetRecipeOutputItemData, rid)
-          if ok and type(out) == "table" and type(out.itemID) == "number" then id = out.itemID end
+          if ok and K.Readable(out) and type(out.itemID) == "number" then id = out.itemID end
         end
         p.recipes[r.name] = id or true
       end
     end
   end
+  if n == 0 then return false end
   p.scanned = time()
   return true
 end
 
+-- The classic list only holds what is visible: open every collapsed header and drop the
+-- "have materials" filter first, or most recipes are never seen.
+local function OpenClassicList()
+  if TradeSkillOnlyShowMakeable then pcall(TradeSkillOnlyShowMakeable, false) end
+  if TradeSkillOnlyShowSkillUps then pcall(TradeSkillOnlyShowSkillUps, false) end
+  if SetTradeSkillItemNameFilter then pcall(SetTradeSkillItemNameFilter, "") end
+  if not ExpandTradeSkillSubClass then return end
+  for _ = 1, 3 do
+    local opened = false
+    for i = (GetNumTradeSkills() or 0), 1, -1 do
+      local _, kind, _, expanded = GetTradeSkillInfo(i)
+      if (kind == "header" or kind == "subheader") and not expanded then
+        pcall(ExpandTradeSkillSubClass, i)
+        opened = true
+      end
+    end
+    if not opened then return end
+  end
+end
+
 local function ScanClassicTrade()
-  if not GetTradeSkillLine or not GetNumTradeSkills then return end
-  if IsTradeSkillLinked and IsTradeSkillLinked() then return end
+  if not GetTradeSkillLine or not GetNumTradeSkills or not GetTradeSkillInfo then return false end
+  if IsTradeSkillLinked and IsTradeSkillLinked() then return false end
   local prof, rank, maxRank = GetTradeSkillLine()
-  if type(prof) ~= "string" or prof == "" or prof == "UNKNOWN" then return end
+  if type(prof) ~= "string" or prof == "" or prof == "UNKNOWN" then return false end
+  OpenClassicList()
   local n = GetNumTradeSkills() or 0
-  if n == 0 then return end
+  if n == 0 then return false end
   local p = ns.Prof(prof)
   p.rank, p.max = rank, maxRank
+  local got = 0
   for i = 1, n do
     local name, kind = GetTradeSkillInfo(i)
-    if type(name) == "string" and kind ~= "header" and kind ~= "subheader" then
+    if type(name) == "string" and name ~= "" and kind ~= "header" and kind ~= "subheader" then
       local id = K.IDFromLink(GetTradeSkillItemLink and GetTradeSkillItemLink(i))
       p.recipes[name] = id or p.recipes[name] or true
+      got = got + 1
     end
   end
-  p.scanned = time()
+  if got > 0 then p.scanned = time() end
+  return got > 0
 end
 
 -- Enchanting (and nothing else with a skill) uses the old Craft window on Classic Era.
@@ -127,6 +186,12 @@ local function ScanCraft()
   if not GetCraftDisplaySkillLine or not GetNumCrafts then return end
   local prof, rank, maxRank = GetCraftDisplaySkillLine()
   if type(prof) ~= "string" or prof == "" or type(rank) ~= "number" or (maxRank or 0) <= 0 then return end
+  if ExpandCraftSkillLine and GetCraftInfo then
+    for i = (GetNumCrafts() or 0), 1, -1 do
+      local _, _, kind, _, expanded = GetCraftInfo(i)
+      if kind == "header" and not expanded then pcall(ExpandCraftSkillLine, i) end
+    end
+  end
   local n = GetNumCrafts() or 0
   if n == 0 then return end
   local p = ns.Prof(prof)
@@ -134,36 +199,33 @@ local function ScanCraft()
   for i = 1, n do
     local name, _, kind = GetCraftInfo(i)
     if type(name) == "string" and kind ~= "header" then
-      p.recipes[name] = p.recipes[name] or true
+      local id = K.IDFromLink(GetCraftItemLink and GetCraftItemLink(i))
+      p.recipes[name] = id or p.recipes[name] or true
     end
   end
   p.scanned = time()
 end
 
+-- Skill levels of the professions, without opening any window. Never deletes anything: the
+-- names the skill list uses do not always match the profession window (Mining / Smelting).
 local function UpdateSkills()
   if not cur then return end
+  local got = false
   if GetProfessions and GetProfessionInfo then
     local idx = { GetProfessions() }
-    local present, found = {}, 0
-    for i = 1, select("#", GetProfessions()) do
+    for i = 1, 6 do
       local ix = idx[i]
       if ix then
-        local name, _, rank, maxRank = GetProfessionInfo(ix)
-        if type(name) == "string" then
-          present[name] = true
-          found = found + 1
-          local p = cur.profs[name]
-          if p then p.rank, p.max = rank, maxRank end
+        local ok, name, _, rank, maxRank = pcall(GetProfessionInfo, ix)
+        if ok and type(name) == "string" and name ~= "" then
+          got = true
+          local p = ns.Prof(name)
+          p.rank, p.max = rank, maxRank
         end
       end
     end
-    -- a profession that is gone was unlearned (only trusted when the list came back at all)
-    if found > 0 then
-      for name in pairs(cur.profs) do
-        if not present[name] then cur.profs[name] = nil end
-      end
-    end
-  elseif GetNumSkillLines and GetSkillLineInfo then
+  end
+  if not got and GetNumSkillLines and GetSkillLineInfo then
     for i = 1, GetNumSkillLines() or 0 do
       local name, header, _, rank, _, _, maxRank = GetSkillLineInfo(i)
       if not header and type(name) == "string" and cur.profs[name] then
@@ -254,12 +316,22 @@ local function OnItem(tt, id, data)
   tt:Show()
 end
 
+-- Every word of the search must appear in the recipe name, in any order.
 function ns.Search(q)
   q = strtrim(q or ""):lower()
   local res = {}
   if #q < 2 then return res end
+  local words = {}
+  for w in q:gmatch("%S+") do words[#words + 1] = w end
   for l, e in pairs(ns.index.byName) do
-    if l:find(q, 1, true) then res[#res + 1] = e end
+    local hit = true
+    for _, w in ipairs(words) do
+      if not l:find(w, 1, true) then
+        hit = false
+        break
+      end
+    end
+    if hit then res[#res + 1] = e end
   end
   table.sort(res, function(a, b) return a.name < b.name end)
   return res
@@ -275,10 +347,10 @@ end
 -- events -------------------------------------------------------------------------------------
 local f = CreateFrame("Frame")
 local queued = {}
-local function Queue(kind)
+local function Queue(kind, delay)
   if queued[kind] then return end
   queued[kind] = true
-  C_Timer.After(0.5, function()
+  C_Timer.After(delay or 0.5, function()
     queued[kind] = nil
     if kind == "craft" then
       ScanCraft()
@@ -288,6 +360,12 @@ local function Queue(kind)
     ns.Rebuild()
     if ns.Refresh then ns.Refresh() end
   end)
+end
+
+local function SkillsNow()
+  UpdateSkills()
+  ns.Rebuild()
+  if ns.Refresh then ns.Refresh() end
 end
 
 f:SetScript("OnEvent", function(self, ev, a1)
@@ -310,14 +388,18 @@ f:SetScript("OnEvent", function(self, ev, a1)
     K.HookItemTooltip(OnItem)
     if ns.CreateMinimap then ns.CreateMinimap() end
     K.On(self, "TRADE_SKILL_SHOW", "TRADE_SKILL_UPDATE", "TRADE_SKILL_LIST_UPDATE", "TRADE_SKILL_DATA_SOURCE_CHANGED",
-      "CRAFT_SHOW", "CRAFT_UPDATE", "SKILL_LINES_CHANGED")
-    C_Timer.After(10, UpdateSkills)
+      "TRADE_SKILL_DATA_SOURCE_CHANGING", "CRAFT_SHOW", "CRAFT_UPDATE", "SKILL_LINES_CHANGED")
+    C_Timer.After(3, SkillsNow)
+    C_Timer.After(15, SkillsNow)
   elseif ev == "CRAFT_SHOW" or ev == "CRAFT_UPDATE" then
     Queue("craft")
   elseif ev == "SKILL_LINES_CHANGED" then
-    UpdateSkills()
-    ns.Rebuild()
-  else
+    SkillsNow()
+  elseif ev == "TRADE_SKILL_SHOW" then
+    -- the list fills a moment after the window opens: read it now and once more when it settled
+    Queue("trade")
+    C_Timer.After(1.5, function() Queue("trade", 0.1) end)
+  elseif ev ~= "TRADE_SKILL_DATA_SOURCE_CHANGING" then
     Queue("trade")
   end
 end)

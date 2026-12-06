@@ -2,7 +2,7 @@ local ADDON, ns = ...
 local K = ns.K
 local C = K.C
 
-local win, tabs, search, recList, profList, empty, hdrRec, hdrProf
+local win, tabs, search, recList, profList, empty, hdrRec, hdrProf, status
 local page = 1
 
 local function Header(parent, cols, y)
@@ -71,7 +71,7 @@ local function MakeProfRow(parent)
   r.rank:SetWidth(70)
   r.count = K.Text(r, 11, C.dim, "RIGHT")
   r.count:SetPoint("LEFT", r, "LEFT", 398, 0)
-  r.count:SetWidth(80)
+  r.count:SetWidth(110)
   r.del = K.Button(r, "x", 18, 16)
   r.del:SetPoint("RIGHT", r, "RIGHT", -2, 0)
   return r
@@ -82,7 +82,11 @@ local function UpdateProfRow(r, item)
   r.char:SetText(ns.Label(item.key))
   r.prof:SetText(item.prof .. ((p.child and p.childRank) and ("  |cff888888" .. p.childRank .. "/" .. (p.childMax or "?") .. "|r") or ""))
   r.rank:SetText(format("%s/%s", tostring(p.rank or "?"), tostring(p.max or "?")))
-  r.count:SetText(item.count .. " recipes")
+  if item.count > 0 then
+    r.count:SetText(item.count .. " recipes")
+  else
+    r.count:SetText("|cfff2a659open it once|r")
+  end
   r.del:SetScript("OnClick", function()
     K.Confirm("Forget " .. item.prof .. " on " .. K.Plain(ns.Label(item.key)) .. "? It comes back when you open that profession again.", function()
       ns.Forget(item.key, item.prof)
@@ -93,15 +97,20 @@ end
 
 function ns.Refresh()
   if not win or not win:IsShown() then return end
+  local chars, profs = ns.Recorded()
+  status:SetText(format("%d recipes from %d professions on %d characters", ns.index.count or 0, profs, chars))
   if page == 1 then
     profList:Hide()
     hdrProf:Hide()
     search:Show()
     hdrRec:Show()
     recList:Show()
-    local res = ns.Search(search:GetText())
+    local q = strtrim(search:GetText() or "")
+    local res = ns.Search(q)
     recList.SetData(res)
-    if #strtrim(search:GetText() or "") < 2 then
+    if profs == 0 then
+      empty:SetText("No recipes recorded yet.\nOpen your profession window once (on each character)\nand its recipes are saved here.")
+    elseif #q < 2 then
       empty:SetText("Type 2 or more letters to search the recipes of all your characters.")
     else
       empty:SetText("No character knows a recipe with that name yet.")
@@ -115,7 +124,7 @@ function ns.Refresh()
     profList:Show()
     local rows = ProfRows()
     profList.SetData(rows)
-    empty:SetText("Open a profession window to record its recipes.")
+    empty:SetText("No professions yet. Open a profession window to record its recipes.")
     empty:SetShown(#rows == 0)
   end
 end
@@ -126,7 +135,7 @@ local function Build()
   search = K.Input(win, 240, "Recipe name", function() ns.Refresh() end)
   search:SetPoint("TOPRIGHT", win, "TOPRIGHT", -16, -44)
   hdrRec = Header(win, { { "Recipe", 6, 250 }, { "Known by", 262, 260 } }, -76)
-  hdrProf = Header(win, { { "Character", 6, 150 }, { "Profession", 160, 160 }, { "Skill", 324, 70, "RIGHT" }, { "Recipes", 398, 80, "RIGHT" } }, -76)
+  hdrProf = Header(win, { { "Character", 6, 150 }, { "Profession", 160, 160 }, { "Skill", 324, 70, "RIGHT" }, { "Recipes", 398, 110, "RIGHT" } }, -76)
   recList = K.List(win, 22, MakeRecRow, UpdateRecRow)
   recList:SetPoint("TOPLEFT", win, "TOPLEFT", 12, -94)
   recList:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -12, 44)
@@ -135,6 +144,8 @@ local function Build()
   profList:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -12, 44)
   empty = K.Text(win, 12, C.dim, "CENTER")
   empty:SetPoint("CENTER", win, "CENTER", 0, 0)
+  empty:SetWordWrap(true)
+  empty:SetWidth(480)
   local tip = K.Check(win, "Tooltip lines", function() return o.tooltip end, function(v) o.tooltip = v end,
     "Recipes: who knows it, who can learn it now, who needs more skill. Crafted items: who can make them.")
   tip:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT", 16, 16)
@@ -143,9 +154,8 @@ local function Build()
     ns.UpdateMinimap()
   end)
   mm:SetPoint("LEFT", tip.label, "RIGHT", 16, 0)
-  local hint = K.Text(win, 11, C.dim, "RIGHT")
-  hint:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -16, 17)
-  hint:SetText("Open each profession once per character to record it.")
+  status = K.Text(win, 11, C.dim, "RIGHT")
+  status:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", -16, 17)
   tabs = K.Tabs(win, { "Recipes", "Professions" }, function(i)
     page = i
     ns.Refresh()
@@ -172,8 +182,11 @@ function ns.Toggle()
 end
 
 function ns.CreateMinimap()
-  ns.mm = K.MinimapButton("Interface\\Icons\\INV_Scroll_03", ns.db.opt.minimap, function() ns.Toggle() end,
-    "Aurelia: Recipe Tracker", "Click to open. Drag to move.")
+  ns.mm = K.MinimapButton(K.ICON, ns.db.opt.minimap, function() ns.Toggle() end,
+    "Aurelia: Recipe Tracker", function()
+      local chars, profs = ns.Recorded()
+      return format("%d recipes from %d professions on %d characters", ns.index.count or 0, profs, chars)
+    end)
 end
 
 function ns.UpdateMinimap()
