@@ -206,23 +206,34 @@ local function ScanCraft()
   p.scanned = time()
 end
 
--- Skill levels of the professions, without opening any window. Never deletes anything: the
--- names the skill list uses do not always match the profession window (Mining / Smelting).
+-- The profession window and the skill list do not always use the same name.
+local ALIAS = { Smelting = "Mining" }
+
+-- Skill levels of the professions, without opening any window. Only Retail drops a profession
+-- the character unlearned: there GetProfessions lists every profession the character has.
+-- Classic never deletes (collapsed skill headers hide lines, Mining / Smelting differ).
 local function UpdateSkills()
   if not cur then return end
-  local got = false
+  local got, present = false, {}
   if GetProfessions and GetProfessionInfo then
     local idx = { GetProfessions() }
     for i = 1, 6 do
       local ix = idx[i]
       if ix then
         local ok, name, _, rank, maxRank = pcall(GetProfessionInfo, ix)
-        if ok and type(name) == "string" and name ~= "" then
+        if ok and type(name) == "string" and name ~= "" and not K.Secret(name) then
           got = true
+          present[name] = true
           local p = ns.Prof(name)
           p.rank, p.max = rank, maxRank
         end
       end
+    end
+  end
+  if got and K.retail then
+    for name in pairs(cur.profs) do
+      local alias = ALIAS[name]
+      if not present[name] and not (alias and present[alias]) then cur.profs[name] = nil end
     end
   end
   if not got and GetNumSkillLines and GetSkillLineInfo then
