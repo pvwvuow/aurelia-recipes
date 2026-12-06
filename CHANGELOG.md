@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2
+
+- Fixed: on some clients opening a profession window recorded nothing, so the search stayed empty.
+  Collapsed categories and the "have materials" filter no longer hide recipes either.
+- Professions and skill levels are known right after login, without opening any window.
+- A profession is never forgotten by itself any more (Mining and Smelting, expansion names).
+- The search finds every word in any order, and the window says how many recipes are recorded
+  and what to do when there are none yet.
+- The Aurelia minimap button has its own gold ring and no longer raises an error while you drag it.
+- Tooltips keep working on clients that hide tooltip data from addons.
+
 ## 1.0.1
 
 - One round Aurelia button on the minimap (the A with the sun) for all your Aurelia addons. Hover it to see
