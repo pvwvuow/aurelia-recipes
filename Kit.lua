@@ -1,6 +1,10 @@
--- Aurelia UI kit. Every Aurelia addon carries its own copy, so the addons never depend on each
--- other. Square frames, 1px hairlines, gold corner ticks, underline inputs and flat buttons. No
--- XML templates and no libraries: the same code runs on Retail, Classic and WoW Forever.
+-- Aurelia UI kit. Every Aurelia addon carries this same file (addon-hub keeps the copies equal),
+-- so the addons never depend on each other. Square frames, 1px hairlines, gold corner ticks,
+-- underline inputs and flat buttons. No XML templates and no libraries: the same code runs on
+-- Retail, Classic and WoW Forever.
+-- The suite part at the end gives all installed Aurelia addons ONE round minimap button and ONE
+-- /aurelia command. Each addon keeps its own copy of the shared settings in its own
+-- SavedVariables; at login the newest copy (by stamp) wins and is written back to all of them.
 local ADDON, ns = ...
 local K = {}
 ns.K = K
@@ -8,6 +12,14 @@ ns.K = K
 local floor, max, min = math.floor, math.max, math.min
 
 K.retail = WOW_PROJECT_ID ~= nil and WOW_PROJECT_ID == WOW_PROJECT_MAINLINE
+K.ICON = "Interface\\AddOns\\" .. ADDON .. "\\media\\aurelia"
+
+local S = _G.AureliaSuite
+if type(S) ~= "table" then
+  S = { addons = {}, state = { stamp = -1 } }
+  _G.AureliaSuite = S
+end
+ns.badEvents = ns.badEvents or {}
 
 K.C = {
   bg = { 0.03, 0.03, 0.04, 0.95 },
@@ -35,11 +47,16 @@ function K.Defaults(t, d)
   return t
 end
 
+-- Registers events; one that this client does not have is skipped (and listed in /aurelia test).
 function K.On(frame, ...)
   local ok = {}
   for i = 1, select("#", ...) do
     local ev = select(i, ...)
-    if pcall(frame.RegisterEvent, frame, ev) then ok[ev] = true end
+    if pcall(frame.RegisterEvent, frame, ev) then
+      ok[ev] = true
+    else
+      ns.badEvents[#ns.badEvents + 1] = ev
+    end
   end
   return ok
 end
@@ -202,14 +219,14 @@ end
 -- Classic prints through ChatFrame_DisplayTimePlayed, Midnight through ChatFrameUtil.
 function K.RequestPlayed()
   if not RequestTimePlayed then return end
-  local S = _G.AureliaPlayedHush
-  if type(S) ~= "table" then
-    S = {}
-    _G.AureliaPlayedHush = S
+  local P = _G.AureliaPlayedHush
+  if type(P) ~= "table" then
+    P = {}
+    _G.AureliaPlayedHush = P
   end
-  if (S.until_ or 0) > GetTime() then return end
-  S.until_ = GetTime() + 5
-  if not S.saved then
+  if (P.until_ or 0) > GetTime() then return end
+  P.until_ = GetTime() + 5
+  if not P.saved then
     local saved, stub = {}, function() end
     local function hush(tbl, key)
       if type(tbl) == "table" and type(tbl[key]) == "function" then
@@ -220,12 +237,12 @@ function K.RequestPlayed()
     hush(_G, "ChatFrame_DisplayTimePlayed")
     hush(_G.ChatFrameUtil, "DisplayTimePlayed")
     if #saved > 0 then
-      S.saved = saved
+      P.saved = saved
       C_Timer.After(3, function()
         for _, s in ipairs(saved) do
           if s[1][s[2]] == stub then s[1][s[2]] = s[3] end
         end
-        S.saved = nil
+        P.saved = nil
       end)
     end
   end
@@ -651,44 +668,187 @@ function K.CopyBox(title, text)
   copy.eb:HighlightText()
 end
 
-function K.MinimapButton(icon, opt, onClick, tipTitle, tipText)
-  if not Minimap then return nil end
-  local b = CreateFrame("Button", ADDON .. "MinimapButton", Minimap)
-  b:SetSize(26, 26)
+-- suite: one round minimap button and /aurelia for every Aurelia addon ------------------------
+local function Short(title)
+  return (tostring(title or ""):gsub("^Aurelia:%s*", ""))
+end
+
+local function SuiteApply()
+  local st = S.state
+  for _, e in ipairs(S.addons) do
+    e.opt.angle, e.opt.hide, e.opt.stamp = st.angle, st.hide, st.stamp
+  end
+  if S.button then
+    S.button.place()
+    S.button:SetShown(not st.hide)
+  end
+end
+
+local function SuiteSet(key, value)
+  if S.state[key] == value then return end
+  S.state[key] = value
+  S.state.stamp = time()
+  SuiteApply()
+end
+
+local function SuiteMenu(owner, btn)
+  local list = S.addons
+  if #list == 1 then
+    list[1].click(btn)
+    return
+  end
+  local items = {}
+  for _, e in ipairs(list) do
+    items[#items + 1] = { text = Short(e.title), func = function() e.click(btn) end }
+  end
+  K.Menu(owner, items)
+end
+
+local function SuiteTooltip(self)
+  GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+  GameTooltip:SetText("Aurelia", C.gold[1], C.gold[2], C.gold[3])
+  for _, e in ipairs(S.addons) do
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine(Short(e.title), C.gold[1], C.gold[2], C.gold[3])
+    local body = e.tip
+    if type(body) == "function" then
+      local ok, v = pcall(body)
+      body = ok and v or nil
+    end
+    if type(body) == "string" then
+      body = body:gsub("%s*Click to open%. Drag to move%.", "")
+      if body ~= "" then GameTooltip:AddLine(body, C.text[1], C.text[2], C.text[3], true) end
+    end
+  end
+  GameTooltip:AddLine(" ")
+  GameTooltip:AddLine("Click: open an addon.  Drag: move.  /aurelia", C.dim[1], C.dim[2], C.dim[3], true)
+  GameTooltip:Show()
+end
+
+function K.SuiteButton()
+  local b = CreateFrame("Button", "AureliaSuiteMinimapButton", Minimap)
+  b:SetSize(31, 31)
   b:SetFrameStrata("MEDIUM")
   b:SetFrameLevel(8)
   b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   b:RegisterForDrag("LeftButton")
-  K.Fill(b, { 0, 0, 0, 0.75 })
+  local disc = b:CreateTexture(nil, "BACKGROUND")
+  disc:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+  disc:SetSize(21, 21)
+  disc:SetPoint("CENTER", b, "CENTER", 0, 0)
   local ic = b:CreateTexture(nil, "ARTWORK")
-  ic:SetTexture(icon)
-  ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-  ic:SetPoint("TOPLEFT", b, "TOPLEFT", 3, -3)
-  ic:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -3, 3)
-  K.Border(b, C.gold)
-  local hl = K.Tex(b, "HIGHLIGHT", { 1, 0.85, 0.5, 0.25 })
+  ic:SetTexture(K.ICON)
+  ic:SetSize(21, 21)
+  ic:SetPoint("CENTER", b, "CENTER", 0, 0)
+  b.icon = ic
+  local ring = b:CreateTexture(nil, "OVERLAY")
+  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  ring:SetSize(53, 53)
+  ring:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
   hl:SetAllPoints(b)
-  local function place()
-    local a = math.rad(opt.angle or 210)
-    local r = (Minimap:GetWidth() or 140) / 2 + 10
+  function b.place()
+    local a = math.rad(S.state.angle or 210)
+    local r = (Minimap:GetWidth() or 140) / 2 + 5
     b:ClearAllPoints()
     b:SetPoint("CENTER", Minimap, "CENTER", math.cos(a) * r, math.sin(a) * r)
   end
   b:SetScript("OnDragStart", function(self)
+    GameTooltip:Hide()
     self:SetScript("OnUpdate", function()
       local mx, my = Minimap:GetCenter()
       local cx, cy = GetCursorPosition()
       local s = Minimap:GetEffectiveScale() or 1
       if mx and cx then
-        opt.angle = math.deg(math.atan2(cy / s - my, cx / s - mx))
-        place()
+        SuiteSet("angle", floor(math.deg(math.atan2(cy / s - my, cx / s - mx)) + 0.5))
       end
     end)
   end)
   b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-  b:SetScript("OnClick", function(_, btn) onClick(btn) end)
-  K.Tip(b, tipTitle, tipText)
-  place()
-  b:SetShown(not opt.hide)
+  b:SetScript("OnClick", function(self, btn)
+    GameTooltip:Hide()
+    SuiteMenu(self, btn)
+  end)
+  b:SetScript("OnEnter", SuiteTooltip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  S.button = b
   return b
+end
+
+-- Checks every installed Aurelia addon in the real client: opens and closes each window, builds
+-- each tooltip line, and lists events this client does not have. The report can be copied.
+function K.SelfTest()
+  local out, okc, total = {}, 0, 0
+  local function check(name, fn)
+    total = total + 1
+    local ok, err = pcall(fn)
+    if ok then
+      okc = okc + 1
+      out[#out + 1] = "ok    " .. name
+    else
+      out[#out + 1] = "FAIL  " .. name .. ": " .. tostring(err)
+    end
+  end
+  local okb, ver, build, _, iface = pcall(GetBuildInfo)
+  local head = { format("client %s (%s), interface %s", tostring(okb and ver), tostring(okb and build), tostring(okb and iface)) }
+  check("minimap button", function() assert(S.button, "no button") end)
+  for _, e in ipairs(S.addons) do
+    local t = Short(e.title)
+    check(t .. ": open window", function() e.click("LeftButton") end)
+    check(t .. ": close window", function() e.click("LeftButton") end)
+    if type(e.tip) == "function" then
+      check(t .. ": minimap tooltip", function() assert(type(e.tip()) == "string", "no text") end)
+    end
+    if e.bad and #e.bad > 0 then
+      out[#out + 1] = "info  " .. t .. ": not on this client (skipped): " .. table.concat(e.bad, ", ")
+    end
+  end
+  tinsert(head, 1, format("Aurelia self-test: %d of %d checks ok", okc, total))
+  K.Print(head[1] .. ((okc == total) and "" or "  (copy the report and send it)"))
+  K.CopyBox("Aurelia self-test", table.concat(head, "\n") .. "\n\n" .. table.concat(out, "\n"))
+end
+
+function K.SuiteCommand(msg)
+  local cmd = strtrim(tostring(msg or "")):lower()
+  if cmd == "test" then
+    K.SelfTest()
+  elseif cmd == "minimap" then
+    SuiteSet("hide", not S.state.hide)
+  else
+    local names = {}
+    for _, e in ipairs(S.addons) do names[#names + 1] = Short(e.title) end
+    K.Print("installed: " .. (#names > 0 and table.concat(names, ", ") or "-"))
+    K.Print("/aurelia test  check every Aurelia addon in this game")
+    K.Print("/aurelia minimap  the Aurelia minimap button on/off")
+  end
+end
+
+if SlashCmdList and not SlashCmdList.AURELIASUITE then
+  SLASH_AURELIASUITE1 = "/aurelia"
+  SlashCmdList.AURELIASUITE = function(msg) K.SuiteCommand(msg) end
+end
+
+-- Every addon calls this once. There is only one button for the whole suite; the value returned
+-- answers :SetShown/:Show/:Hide/:IsShown like a button and changes the shared setting.
+function K.MinimapButton(icon, opt, onClick, tipTitle, tipText)
+  if type(opt) ~= "table" then opt = {} end
+  local e = { addon = ADDON, title = tipTitle or ns.title or ADDON, tip = tipText, click = onClick, opt = opt, bad = ns.badEvents }
+  for i = #S.addons, 1, -1 do
+    if S.addons[i].addon == ADDON then table.remove(S.addons, i) end
+  end
+  S.addons[#S.addons + 1] = e
+  table.sort(S.addons, function(a, b) return Short(a.title) < Short(b.title) end)
+  local st = tonumber(opt.stamp) or 0
+  if st > (S.state.stamp or -1) then
+    S.state = { angle = tonumber(opt.angle) or 210, hide = opt.hide and true or false, stamp = st }
+  end
+  if not S.button and Minimap then K.SuiteButton() end
+  SuiteApply()
+  local proxy = {}
+  function proxy:SetShown(v) SuiteSet("hide", not v) end
+  function proxy:Show() SuiteSet("hide", false) end
+  function proxy:Hide() SuiteSet("hide", true) end
+  function proxy:IsShown() return not S.state.hide end
+  return proxy
 end
