@@ -14,6 +14,11 @@ every crafter asks: who knows this recipe, and who can make this item.
 - **Recipe tooltips**: Known by, Can learn now (with skill), Needs more skill (skill/required), for
   every character you play
 - **Crafted items**: who can craft it, right in the item tooltip
+- **All Recipes browser** (Vanilla/Classic Era): every recipe of a profession, learned or
+  missing on this character, with skill, reagents and where it comes from - trainer, vendor,
+  drop, quest or reputation, with NPC, quest name, zone, coordinates and faction. Names are
+  coloured by item quality (Epic is purple), hovering a recipe or item icon shows the real
+  game tooltip, and shift-click links the item in chat
 - **Search** every recipe your characters know
 - **Professions overview**: skill and recipe count per character
 - Classic Era Enchanting included
@@ -23,6 +28,8 @@ every crafter asks: who knows this recipe, and who can make this item.
 | command | does |
 |---|---|
 | `/recipes` | opens the window |
+| `/recipes browse <profession>` | browse all Vanilla recipes of a profession |
+| `/recipes find <name>` | which characters know a recipe |
 
 Open each profession window once per character and it is recorded.
 
@@ -46,4 +53,12 @@ One look, no libraries, no clutter.
 
 <br clear="left">
 
-MIT license.
+## Credits and licences
+
+The addon code is MIT licensed (see `LICENSE`).
+
+`Data_Vanilla.lua`, the Vanilla recipe database, is **GPL-3.0**: it is derived from the
+[CMaNGOS classic-db](https://github.com/cmangos/classic-db) database (GPL-3.0), with NPC
+zone coordinates and factions from [pfQuest](https://github.com/shagu/pfQuest) (MIT).
+Item and spell names and IDs are Blizzard's. The data file keeps its own licence; it does
+not relicense the rest of the addon.

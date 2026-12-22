@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.3
+
+- New All Recipes tab: browse every Vanilla (Classic Era) recipe by profession - 1,243
+  recipes across Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid,
+  Fishing, Leatherworking, Mining and Tailoring. Learned recipes are green, missing ones
+  grey; filter All / Learned / Missing, search by name, and click a recipe for its skill,
+  reagents and where it comes from (trainer, vendor, drop, quest, reputation) with NPC,
+  quest name, zone, coordinates, faction and limited-supply/reputation notes, shown
+  complete at the top of the detail pane. The old search is now the Known tab.
+- Recipe names are coloured by item quality (Epic recipes are purple and tagged), and
+  hovering a recipe, its crafted/recipe item icons or a reagent icon shows the real game
+  tooltip. Shift-click links the item in chat, ctrl-click dresses it up.
+- Recipe data derived from CMaNGOS classic-db (GPL-3.0) with pfQuest (MIT) coordinates;
+  see the credits in the README. The addon code stays MIT.
+- Fixed: windows no longer write into Blizzard's UISpecialFrames or StaticPopupDialogs
+  tables (a taint source that can block protected actions). Escape and the confirm dialog
+  are handled by the addon itself.
+- Classic profession scans put your own filters back afterwards, and recipes a complete
+  scan no longer sees are forgotten (for example after unlearning a profession).
+
 ## 1.0.2
 
 - Fixed: on some clients opening a profession window recorded nothing, so the search stayed empty.

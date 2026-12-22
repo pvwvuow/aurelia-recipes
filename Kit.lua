@@ -406,7 +406,7 @@ function K.Input(parent, w, placeholder, onChange)
 end
 
 -- the one dropdown of this addon (K.Menu) and the full-screen click catcher behind it
-local menu, catcher
+local menu, catcher, confirm
 function K.CloseMenu()
   if menu then menu:Hide() end
   if catcher then catcher:Hide() end
@@ -448,7 +448,28 @@ function K.Window(name, title, w, h, pos)
   rule:SetHeight(1)
   rule:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -36)
   rule:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -36)
-  if name and UISpecialFrames then tinsert(UISpecialFrames, name) end
+  -- Escape closes the window, handled by the window itself. Deliberately no
+  -- UISpecialFrames insertion: writing into Blizzard's table taints the secure
+  -- code that reads it, which can block protected actions later.
+  -- Keyboard only while shown, so a client without SetPropagateKeyboardInput
+  -- never has its keys eaten by a hidden window.
+  f:EnableKeyboard(false)
+  if f.SetPropagateKeyboardInput then pcall(f.SetPropagateKeyboardInput, f, true) end
+  f:HookScript("OnShow", function(self) self:EnableKeyboard(true) end)
+  f:HookScript("OnHide", function(self) self:EnableKeyboard(false) end)
+  f:SetScript("OnKeyDown", function(self, key)
+    -- Only Escape is ours; every other key must reach the game (movement, chat).
+    -- Escape must NOT propagate, or the game also opens its menu / clears target.
+    if self.SetPropagateKeyboardInput then
+      pcall(self.SetPropagateKeyboardInput, self, key ~= "ESCAPE")
+    end
+    if key ~= "ESCAPE" then return end
+    -- A focused edit box handles its own Escape (clearing focus) first, and an
+    -- open confirm dialog takes the Escape instead of the window behind it.
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return end
+    if confirm and confirm:IsShown() then return end
+    self:Hide()
+  end)
   f:Hide()
   return f
 end
@@ -644,15 +665,49 @@ function K.Select(parent, w, options, get, set)
   return b
 end
 
+-- Own confirm dialog instead of StaticPopupDialogs: writing into Blizzard's
+-- popup table taints secure code paths. Escape or No cancels, Yes accepts.
 function K.Confirm(text, onAccept)
-  local key = ADDON:upper() .. "_CONFIRM"
-  if not StaticPopupDialogs[key] then
-    StaticPopupDialogs[key] = {
-      text = "%s", button1 = YES, button2 = NO, timeout = 0, whileDead = 1, hideOnEscape = 1, preferredIndex = 3,
-      OnAccept = function(self, data) if type(data) == "function" then data() end end,
-    }
+  if not confirm then
+    confirm = CreateFrame("Frame", nil, UIParent)
+    confirm:SetSize(360, 150)
+    confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    confirm:SetFrameStrata("FULLSCREEN_DIALOG")
+    confirm:SetToplevel(true)
+    confirm:SetClampedToScreen(true)
+    confirm:EnableMouse(true)
+    K.Fill(confirm, C.bg)
+    K.Border(confirm, C.line, true)
+    confirm.text = K.Text(confirm, 12, C.text, "CENTER")
+    confirm.text:SetPoint("TOPLEFT", confirm, "TOPLEFT", 18, -18)
+    confirm.text:SetPoint("TOPRIGHT", confirm, "TOPRIGHT", -18, -18)
+    confirm.text:SetWordWrap(true)
+    confirm.yes = K.Button(confirm, YES or "Yes", 90, 24)
+    confirm.yes:SetPoint("BOTTOMRIGHT", confirm, "BOTTOM", -8, 16)
+    confirm.no = K.Button(confirm, NO or "No", 90, 24)
+    confirm.no:SetPoint("BOTTOMLEFT", confirm, "BOTTOM", 8, 16)
+    confirm:EnableKeyboard(false)
+    if confirm.SetPropagateKeyboardInput then
+      pcall(confirm.SetPropagateKeyboardInput, confirm, true)
+    end
+    confirm:HookScript("OnShow", function(self) self:EnableKeyboard(true) end)
+    confirm:HookScript("OnHide", function(self) self:EnableKeyboard(false) end)
+    confirm:SetScript("OnKeyDown", function(self, key)
+      if self.SetPropagateKeyboardInput then
+        pcall(self.SetPropagateKeyboardInput, self, key ~= "ESCAPE")
+      end
+      if key == "ESCAPE" then self:Hide() end
+    end)
+    confirm:Hide()
   end
-  StaticPopup_Show(key, text, nil, onAccept)
+  confirm.text:SetText(text or "")
+  confirm.yes:SetScript("OnClick", function()
+    confirm:Hide()
+    if type(onAccept) == "function" then onAccept() end
+  end)
+  confirm.no:SetScript("OnClick", function() confirm:Hide() end)
+  confirm:Show()
+  if confirm.Raise then confirm:Raise() end
 end
 
 local copy
@@ -857,6 +912,8 @@ function K.SuiteCommand(msg)
   end
 end
 
+-- Own slash key only, and only if no other Aurelia addon registered it first:
+-- never rebind a Blizzard SlashCmdList entry.
 if SlashCmdList and not SlashCmdList.AURELIASUITE then
   SLASH_AURELIASUITE1 = "/aurelia"
   SlashCmdList.AURELIASUITE = function(msg) K.SuiteCommand(msg) end

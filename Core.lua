@@ -5,12 +5,19 @@ ns.title = "Recipe Tracker"
 local DEFAULTS = {
   v = 1,
   chars = {},
-  ui = { pos = {} },
+  ui = { pos = {}, browse = {} },
   opt = { tooltip = true, minimap = { angle = 300, hide = false } },
 }
 
 local db, cur
 ns.index = { byName = {}, craft = {}, count = 0 }
+
+-- The profession window and the skill list do not always use the same name.
+local ALIAS = { Smelting = "Mining" }
+ns.profAlias = ALIAS
+function ns.CanonProf(name)
+  return ALIAS[name] or name
+end
 ns.reqPattern = K.Pattern(ITEM_MIN_SKILL or "Requires %s (%d)")
 
 function ns.Prof(name)
@@ -72,6 +79,55 @@ function ns.Rebuild()
     end
   end
   ns.index.byName, ns.index.craft, ns.index.count = byName, craft, count
+end
+
+-- Learned recipes are stored by name (recipes[name] = crafted item id or true),
+-- so the database browser matches by name too. Returns the current character's
+-- learned set (lowercase name -> true) and skill rank for a profession.
+function ns.LearnedHere(prof)
+  local set, rank = {}, nil
+  if not cur then return set, rank end
+  for pname, p in pairs(cur.profs or {}) do
+    if ns.CanonProf(pname) == prof then
+      if p.rank and (not rank or p.rank > rank) then rank = p.rank end
+      for rname in pairs(p.recipes or {}) do
+        if type(rname) == "string" then set[rname:lower()] = true end
+      end
+    end
+  end
+  return set, rank
+end
+
+-- Profession names the current character has (canonical names, sorted).
+function ns.MyProfessions()
+  local out, seen = {}, {}
+  if cur then
+    for pname in pairs(cur.profs or {}) do
+      local canon = ns.CanonProf(pname)
+      if not seen[canon] then
+        seen[canon] = true
+        out[#out + 1] = canon
+      end
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Labels of every character who knows a recipe by this name (may be empty).
+function ns.WhoKnows(name)
+  local out, seen = {}, {}
+  local entry = type(name) == "string" and ns.index.byName[name:lower()] or nil
+  if entry then
+    for _, w in ipairs(entry.who) do
+      if not seen[w.key] then
+        seen[w.key] = true
+        out[#out + 1] = ns.Label(w.key)
+      end
+    end
+  end
+  table.sort(out)
+  return out
 end
 
 -- How many characters and professions have recipes recorded (for the empty states).
@@ -139,22 +195,87 @@ local function ScanRetail()
 end
 
 -- The classic list only holds what is visible: open every collapsed header and drop the
--- "have materials" filter first, or most recipes are never seen.
+-- "have materials" / skill-up / name filters first, or most recipes are never seen.
+-- Returns a restore function that puts the player's own filters back afterwards;
+-- scanning must not silently change how their profession window is filtered.
 local function OpenClassicList()
+  local saved = {}
+  local function checked(names)
+    for _, name in ipairs(names) do
+      local f = _G[name]
+      if f and f.GetChecked then
+        local ok, v = pcall(f.GetChecked, f)
+        if ok then return v and true or false end
+      end
+    end
+    return nil
+  end
+  saved.makeable = checked({ "TradeSkillFrameAvailableFilterCheckButton",
+    "TradeSkillAvailableFilterCheckButton" })
+  saved.skillups = checked({ "TradeSkillFrameSkillUpFilterCheckButton",
+    "TradeSkillSkillUpFilterCheckButton" })
+  if GetTradeSkillItemNameFilter then
+    local ok, v = pcall(GetTradeSkillItemNameFilter)
+    if ok and type(v) == "string" then saved.name = v end
+  end
   if TradeSkillOnlyShowMakeable then pcall(TradeSkillOnlyShowMakeable, false) end
   if TradeSkillOnlyShowSkillUps then pcall(TradeSkillOnlyShowSkillUps, false) end
   if SetTradeSkillItemNameFilter then pcall(SetTradeSkillItemNameFilter, "") end
-  if not ExpandTradeSkillSubClass then return end
-  for _ = 1, 3 do
-    local opened = false
-    for i = (GetNumTradeSkills() or 0), 1, -1 do
-      local _, kind, _, expanded = GetTradeSkillInfo(i)
-      if (kind == "header" or kind == "subheader") and not expanded then
-        pcall(ExpandTradeSkillSubClass, i)
-        opened = true
+  saved.collapsed = {}
+  if GetTradeSkillInfo then
+    for i = 1, GetNumTradeSkills() or 0 do
+      local name, kind, _, expanded = GetTradeSkillInfo(i)
+      if (kind == "header" or kind == "subheader") and not expanded and name then
+        saved.collapsed[name] = true
       end
     end
-    if not opened then return end
+  end
+  if ExpandTradeSkillSubClass then
+    for _ = 1, 3 do
+      local opened = false
+      for i = (GetNumTradeSkills() or 0), 1, -1 do
+        local _, kind, _, expanded = GetTradeSkillInfo(i)
+        if (kind == "header" or kind == "subheader") and not expanded then
+          pcall(ExpandTradeSkillSubClass, i)
+          opened = true
+        end
+      end
+      if not opened then break end
+    end
+  end
+  return function()
+    if saved.makeable ~= nil and TradeSkillOnlyShowMakeable then
+      pcall(TradeSkillOnlyShowMakeable, saved.makeable)
+    end
+    if saved.skillups ~= nil and TradeSkillOnlyShowSkillUps then
+      pcall(TradeSkillOnlyShowSkillUps, saved.skillups)
+    end
+    if saved.name ~= nil and SetTradeSkillItemNameFilter then
+      pcall(SetTradeSkillItemNameFilter, saved.name)
+    end
+    -- put back the categories the player had collapsed (indices moved while
+    -- expanding, so find them again by name)
+    if saved.collapsed and CollapseTradeSkillSubClass and GetTradeSkillInfo then
+      for i = (GetNumTradeSkills() or 0), 1, -1 do
+        local name, kind, _, expanded = GetTradeSkillInfo(i)
+        if (kind == "header" or kind == "subheader") and expanded and saved.collapsed[name] then
+          pcall(CollapseTradeSkillSubClass, i)
+        end
+      end
+    end
+  end
+end
+
+-- Drop recorded recipes a complete classic scan no longer sees (the character
+-- unlearned and relearned the profession, for example). Conservative on
+-- purpose: a subclass filter we cannot read may hide part of the list, so a
+-- scan that sees far fewer recipes than recorded prunes nothing.
+local function PruneStale(p, seen, got)
+  local existing = 0
+  for _ in pairs(p.recipes or {}) do existing = existing + 1 end
+  if existing == 0 or got < existing * 0.6 then return end
+  for rname in pairs(p.recipes) do
+    if not seen[rname] then p.recipes[rname] = nil end
   end
 end
 
@@ -163,21 +284,29 @@ local function ScanClassicTrade()
   if IsTradeSkillLinked and IsTradeSkillLinked() then return false end
   local prof, rank, maxRank = GetTradeSkillLine()
   if type(prof) ~= "string" or prof == "" or prof == "UNKNOWN" then return false end
-  OpenClassicList()
+  local restore = OpenClassicList()
   local n = GetNumTradeSkills() or 0
-  if n == 0 then return false end
+  if n == 0 then
+    restore()
+    return false
+  end
   local p = ns.Prof(prof)
   p.rank, p.max = rank, maxRank
-  local got = 0
+  local got, seen = 0, {}
   for i = 1, n do
     local name, kind = GetTradeSkillInfo(i)
     if type(name) == "string" and name ~= "" and kind ~= "header" and kind ~= "subheader" then
       local id = K.IDFromLink(GetTradeSkillItemLink and GetTradeSkillItemLink(i))
       p.recipes[name] = id or p.recipes[name] or true
+      seen[name] = true
       got = got + 1
     end
   end
-  if got > 0 then p.scanned = time() end
+  if got > 0 then
+    PruneStale(p, seen, got)
+    p.scanned = time()
+  end
+  restore()
   return got > 0
 end
 
@@ -186,28 +315,41 @@ local function ScanCraft()
   if not GetCraftDisplaySkillLine or not GetNumCrafts then return end
   local prof, rank, maxRank = GetCraftDisplaySkillLine()
   if type(prof) ~= "string" or prof == "" or type(rank) ~= "number" or (maxRank or 0) <= 0 then return end
+  local collapsed = {}
   if ExpandCraftSkillLine and GetCraftInfo then
     for i = (GetNumCrafts() or 0), 1, -1 do
-      local _, _, kind, _, expanded = GetCraftInfo(i)
-      if kind == "header" and not expanded then pcall(ExpandCraftSkillLine, i) end
+      local name, _, kind, _, expanded = GetCraftInfo(i)
+      if kind == "header" and not expanded then
+        if name then collapsed[name] = true end
+        pcall(ExpandCraftSkillLine, i)
+      end
     end
   end
   local n = GetNumCrafts() or 0
   if n == 0 then return end
   local p = ns.Prof(prof)
   p.rank, p.max = rank, maxRank
+  local got, seen = 0, {}
   for i = 1, n do
     local name, _, kind = GetCraftInfo(i)
     if type(name) == "string" and kind ~= "header" then
       local id = K.IDFromLink(GetCraftItemLink and GetCraftItemLink(i))
       p.recipes[name] = id or p.recipes[name] or true
+      seen[name] = true
+      got = got + 1
     end
   end
+  if got > 0 then PruneStale(p, seen, got) end
   p.scanned = time()
+  if CollapseCraftSkillLine and GetCraftInfo then
+    for i = (GetNumCrafts() or 0), 1, -1 do
+      local name, _, kind, _, expanded = GetCraftInfo(i)
+      if kind == "header" and expanded and collapsed[name] then
+        pcall(CollapseCraftSkillLine, i)
+      end
+    end
+  end
 end
-
--- The profession window and the skill list do not always use the same name.
-local ALIAS = { Smelting = "Mining" }
 
 -- Skill levels of the professions, without opening any window. Only Retail drops a profession
 -- the character unlearned: there GetProfessions lists every profession the character has.
@@ -402,6 +544,7 @@ f:SetScript("OnEvent", function(self, ev, a1)
       "TRADE_SKILL_DATA_SOURCE_CHANGING", "CRAFT_SHOW", "CRAFT_UPDATE", "SKILL_LINES_CHANGED")
     C_Timer.After(3, SkillsNow)
     C_Timer.After(15, SkillsNow)
+    K.Print("1.0.3 loaded - /recipes opens all Vanilla recipes")
   elseif ev == "CRAFT_SHOW" or ev == "CRAFT_UPDATE" then
     Queue("craft")
   elseif ev == "SKILL_LINES_CHANGED" then
@@ -417,29 +560,37 @@ end)
 f:RegisterEvent("ADDON_LOADED")
 f:RegisterEvent("PLAYER_LOGIN")
 
-SLASH_AURELIARECIPES1 = "/recipes"
-SLASH_AURELIARECIPES2 = "/arecipes"
-SlashCmdList.AURELIARECIPES = function(msg)
-  if not db then return end
-  msg = strtrim(msg or "")
-  local cmd, rest = msg:match("^(%S*)%s*(.-)$")
-  cmd = (cmd or ""):lower()
-  if cmd == "" then
-    ns.Toggle()
-  elseif cmd == "find" or cmd == "search" then
-    ns.Show(1, rest)
-  elseif cmd == "tooltip" then
-    db.opt.tooltip = not db.opt.tooltip
-    K.Print("recipe info in tooltips: " .. (db.opt.tooltip and "on" or "off"))
-  elseif cmd == "minimap" then
-    db.opt.minimap.hide = not db.opt.minimap.hide
-    if ns.UpdateMinimap then ns.UpdateMinimap() end
-  else
-    K.Print("/recipes  open the window")
-    K.Print("/recipes find <name>  which characters know a recipe")
-    K.Print("/recipes tooltip  tooltip lines on/off")
-    K.Print("/recipes minimap  minimap button on/off")
-    K.Print("Open each profession window once per character to record its recipes.")
+-- Own slash key only: never rebind a Blizzard SlashCmdList entry. Registered
+-- unconditionally so /recipes always answers, even if something else claimed it.
+if SlashCmdList then
+  SLASH_AURELIARECIPES1 = "/recipes"
+  SLASH_AURELIARECIPES2 = "/arecipes"
+  SlashCmdList.AURELIARECIPES = function(msg)
+    if not db then return end
+    msg = strtrim(msg or "")
+    local cmd, rest = msg:match("^(%S*)%s*(.-)$")
+    cmd = (cmd or ""):lower()
+    if cmd == "" then
+      ns.Toggle()
+    elseif cmd == "browse" or cmd == "all" then
+      ns.Show(1)
+      if rest ~= "" and ns.SetBrowseProf then ns.SetBrowseProf(rest) end
+    elseif cmd == "find" or cmd == "search" then
+      ns.Show(2, rest)
+    elseif cmd == "tooltip" then
+      db.opt.tooltip = not db.opt.tooltip
+      K.Print("recipe info in tooltips: " .. (db.opt.tooltip and "on" or "off"))
+    elseif cmd == "minimap" then
+      db.opt.minimap.hide = not db.opt.minimap.hide
+      if ns.UpdateMinimap then ns.UpdateMinimap() end
+    else
+      K.Print("/recipes  open the window (all Vanilla recipes, learned and missing)")
+      K.Print("/recipes browse <profession>  browse one profession")
+      K.Print("/recipes find <name>  which characters know a recipe")
+      K.Print("/recipes tooltip  tooltip lines on/off")
+      K.Print("/recipes minimap  minimap button on/off")
+      K.Print("Open each profession window once per character to record its recipes.")
+    end
   end
 end
 
