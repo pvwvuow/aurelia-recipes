@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.1.0
+
+### New
+- Quests show who **gives** them, who you **turn them in** to, level, faction and the full
+  prerequisite chain, with zone and coordinates.
+- Every trainer and vendor of a recipe (no more "+12 more trainers"), nearest first with distance,
+  filtered to your faction ("Both factions" shows the rest).
+- World map marks: click a person, "Show on map", "Mark all", or `/recipes where <name>`.
+  The game waypoint and TomTom arrows are used where available. New "Map marks" tab.
+- Filters: Can learn now, Wanted, and by source. The search also finds zones, NPCs and quests.
+- Wanted list (right-click a recipe). Reagents show how many you have.
+- Key bindings (open, search, clear marks) and in-window keys while the mouse is over the window:
+  Up/Down, Page Up/Down, Home/End, Enter, Tab, Ctrl+F, Esc.
+- Recipes in the Known and Professions tabs open in the browser.
+
+### Fixed
+- The taint-free Escape and confirm dialog of 1.0.3 had been overwritten by a later Kit sync.
+- Colour codes of item quality were broken and could raise an error in the detail pane.
+- Classic: scanning could rescan for as long as the profession window was open.
+- Non-English clients: learned recipes showed as missing.
+- Classic: professions and skill are now known right after login.
+- A subclass or slot filter could make a scan forget recipes.
+- Item names could stay "item #123"; the detail pane jumped to the top on every update.
+- The window's keyboard handling no longer calls locked functions in combat.
+
 ## 1.0.3
 
 - New All Recipes tab: browse every Vanilla (Classic Era) recipe by profession - 1,243

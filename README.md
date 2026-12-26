@@ -22,6 +22,9 @@ every crafter asks: who knows this recipe, and who can make this item.
 - **Search** every recipe your characters know
 - **Professions overview**: skill and recipe count per character
 - Classic Era Enchanting included
+- **Where to go**: quest giver, turn-in and prerequisite chain, every trainer and vendor, with
+  coordinates and distance - click to mark them on the world map
+- **Wanted list**, "Can learn now" and source filters, reagent counts, full keyboard control
 
 ## Commands
 
@@ -30,8 +33,21 @@ every crafter asks: who knows this recipe, and who can make this item.
 | `/recipes` | opens the window |
 | `/recipes browse <profession>` | browse all Vanilla recipes of a profession |
 | `/recipes find <name>` | which characters know a recipe |
+| `/recipes where <name>` | marks where a recipe comes from on the map |
+| `/recipes clear` | removes all map marks |
+| `/recipes tooltip`, `/recipes minimap` | tooltip lines / minimap button on or off |
+
+**Key bindings** (Options > Keybindings > AddOns): open the window, search, clear marks.
+With the mouse over the window: Up/Down, Page Up/Down, Home/End select, Enter shows on the map,
+Tab switches tabs, Ctrl+F searches, Esc closes.
+
+**Development:** `python3 tests/run.py` (needs `pip install lupa`). `Data_World.lua` is rebuilt with
+`tools/gen_world.py`.
 
 Open each profession window once per character and it is recorded.
+
+Map positions are Vanilla data: on Retail, zones reshaped since then may differ. NPCs inside
+dungeons are listed but cannot be marked.
 
 ## Game versions
 
@@ -60,5 +76,6 @@ The addon code is MIT licensed (see `LICENSE`).
 `Data_Vanilla.lua`, the Vanilla recipe database, is **GPL-3.0**: it is derived from the
 [CMaNGOS classic-db](https://github.com/cmangos/classic-db) database (GPL-3.0), with NPC
 zone coordinates and factions from [pfQuest](https://github.com/shagu/pfQuest) (MIT).
-Item and spell names and IDs are Blizzard's. The data file keeps its own licence; it does
+Item and spell names and IDs are Blizzard's. `Data_World.lua` (NPCs,
+quests, coordinates) comes from the same two sources and is also **GPL-3.0**. The data file keeps its own licence; it does
 not relicense the rest of the addon.
