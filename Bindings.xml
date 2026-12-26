@@ -1,0 +1,11 @@
+<Bindings>
+  <Binding name="AURELIARECIPES_TOGGLE" header="AURELIARECIPES" category="ADDONS">
+    AureliaRecipes_Binding("toggle")
+  </Binding>
+  <Binding name="AURELIARECIPES_SEARCH" category="ADDONS">
+    AureliaRecipes_Binding("search")
+  </Binding>
+  <Binding name="AURELIARECIPES_CLEAR" category="ADDONS">
+    AureliaRecipes_Binding("clear")
+  </Binding>
+</Bindings>

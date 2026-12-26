@@ -1,0 +1,5 @@
+package-as: AureliaRecipes
+ignore:
+  - tools
+  - tests
+  - docs
