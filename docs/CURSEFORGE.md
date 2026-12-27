@@ -21,6 +21,10 @@ questions every crafter asks: who knows this recipe, and who can make this item.
 - **Recipe tooltips**: Known by, Can learn now (with skill), Needs more skill (skill/required), for
   every character you play
 - **Crafted items**: who can craft it, right in the item tooltip
+- **All Recipes browser** (Vanilla): every recipe with skill-up colours, reagents, cost and where it
+  comes from, for the current character or any alt
+- **Map marks** for quest givers, trainers and vendors
+- **Wanted list** with a reagent shopping list
 - **Search** every recipe your characters know
 - **Professions overview**: skill and recipe count per character
 - Classic Era Enchanting included

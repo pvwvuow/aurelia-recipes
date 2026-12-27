@@ -1,6 +1,8 @@
 local ADDON, ns = ...
 local K = ns.K
 ns.title = "Recipe Tracker"
+local metadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+ns.version = (metadata and metadata(ADDON, "Version")) or "1.2.0"
 
 local DEFAULTS = {
   v = 1,
@@ -126,10 +128,11 @@ end
 -- Learned recipes are stored by (localized) name; recipes[name] is the crafted item id or
 -- true, spells[name] the recipe's spell id where the client tells it. The browser data is
 -- English, so it matches by name, then spell id, then by an item only one recipe makes.
-function ns.LearnedHere(prof)
+function ns.LearnedHere(prof, key)
   local set, rank = { names = {}, spells = {}, items = {} }, nil
-  if not cur then return set, rank end
-  for pname, p in pairs(cur.profs or {}) do
+  local c = key and db.chars[key] or cur
+  if not c then return set, rank end
+  for pname, p in pairs(c.profs or {}) do
     if ns.CanonProf(pname) == prof then
       if p.rank and (not rank or p.rank > rank) then rank = p.rank end
       for rname, item in pairs(p.recipes or {}) do
@@ -184,6 +187,51 @@ function ns.WhoKnowsRecipe(prof, r)
   if r.item and UniqueItem(prof, r.item) then add(ns.index.craft[r.item]) end
   table.sort(out)
   return out
+end
+
+-- Skill-up colour of a recipe at a skill level: "orange", "yellow", "green", "gray", "locked"
+-- when the skill is still too low, nil when unknown.
+function ns.Difficulty(r, rank)
+  if not rank or not r.gray then return nil end
+  if rank < (r.skill or 0) then return "locked" end
+  if rank < r.yellow then return "orange" end
+  if rank < math.floor((r.yellow + r.gray) / 2) then return "yellow" end
+  if rank < r.gray then return "green" end
+  return "gray"
+end
+
+-- Every recorded character as { key, label }, the current one first.
+function ns.Characters()
+  local keys = {}
+  for key, c in pairs(db.chars) do
+    if key ~= ns.me and next(c.profs or {}) then keys[#keys + 1] = key end
+  end
+  table.sort(keys)
+  table.insert(keys, 1, ns.me)
+  local out = {}
+  for _, key in ipairs(keys) do out[#out + 1] = { key = key, label = ns.Label(key) } end
+  return out
+end
+
+-- "name" or "name-realm" (any case) of a recorded character other than the current one.
+function ns.FindCharacter(text)
+  local want = strtrim(text or ""):lower()
+  if want == "" then return nil end
+  local found, n = nil, 0
+  for key, c in pairs(db.chars) do
+    if key ~= ns.me then
+      if key:lower() == want then return key end
+      if (c.name or ""):lower() == want then found, n = key, n + 1 end
+    end
+  end
+  if n == 1 then return found end
+end
+
+function ns.ForgetCharacter(key)
+  if key == ns.me or not db.chars[key] then return false end
+  db.chars[key] = nil
+  ns.Rebuild()
+  return true
 end
 
 -- Profession names the current character has (canonical names, sorted).
@@ -451,7 +499,8 @@ local function ScanCraft()
       got = got + 1
     end
   end
-  if got > 0 then PruneStale(p, seen, got) end
+  local filter = CraftFrameAvailableFilterCheckButton
+  if got > 0 and not (filter and filter.GetChecked and filter:GetChecked()) then PruneStale(p, seen, got) end
   p.scanned = time()
   if CollapseCraftSkillLine and GetCraftInfo then
     for i = (GetNumCrafts() or 0), 1, -1 do
@@ -668,7 +717,7 @@ f:SetScript("OnEvent", function(self, ev, a1)
       "TRADE_SKILL_DATA_SOURCE_CHANGING", "CRAFT_SHOW", "CRAFT_UPDATE", "SKILL_LINES_CHANGED")
     C_Timer.After(3, SkillsNow)
     C_Timer.After(15, SkillsNow)
-    K.Print("1.1.0 loaded - /recipes opens all Vanilla recipes")
+    K.Print(ns.version .. " loaded - /recipes opens all Vanilla recipes")
   elseif (ev == "CRAFT_UPDATE" or ev == "TRADE_SKILL_UPDATE" or ev == "TRADE_SKILL_LIST_UPDATE")
     and GetTime() < muteUntil then
     return
@@ -708,6 +757,18 @@ if SlashCmdList then
       ns.Where(rest)
     elseif cmd == "clear" then
       ns.ClearMarks()
+    elseif cmd == "shopping" then
+      ns.PrintShopping()
+    elseif cmd == "forget" then
+      local key = ns.FindCharacter(rest)
+      if not key then
+        K.Print("no other character matches '" .. rest .. "' (use Name-Realm if two share a name)")
+      else
+        K.Confirm("Forget every profession and recipe of " .. K.Plain(ns.Label(key)) .. "?", function()
+          ns.ForgetCharacter(key)
+          if ns.Refresh then ns.Refresh() end
+        end)
+      end
     elseif cmd == "tooltip" then
       db.opt.tooltip = not db.opt.tooltip
       K.Print("recipe info in tooltips: " .. (db.opt.tooltip and "on" or "off"))
@@ -727,6 +788,8 @@ if SlashCmdList then
       K.Print("/recipes find <name>  which characters know a recipe")
       K.Print("/recipes where <name>  mark where a recipe comes from on the map")
       K.Print("/recipes clear  remove all map marks")
+      K.Print("/recipes shopping  reagents needed for your Wanted recipes")
+      K.Print("/recipes forget <character>  remove a deleted or renamed character")
       K.Print("/recipes tooltip  tooltip lines on/off")
       K.Print("/recipes minimap  minimap button on/off")
       K.Print("Keys: Game menu > Options > Keybindings > AddOns > Aurelia Recipe Tracker.")

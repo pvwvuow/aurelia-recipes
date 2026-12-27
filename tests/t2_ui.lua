@@ -37,7 +37,7 @@ for prof, list in pairs(ns.vanilla) do
   end
 end
 W.eq(#bad, 0, "all recipes resolve " .. (bad[1] or ""))
-W.ok(total == 1243 and placed > 800 and quests >= 80, "coverage " .. total .. "/" .. placed .. "/" .. quests)
+W.ok(total == 1242 and placed > 800 and quests >= 80, "coverage " .. total .. "/" .. placed .. "/" .. quests)
 local unmapped = {}
 for _, z in pairs(ns.world_npcs) do
   if z.z and z.x and not ns.ZONES[z.z] then unmapped[z.z] = true end
@@ -182,6 +182,38 @@ if not W.retail then
   W.click("Enchant Bracer - Minor Health")
   W.ok(W.findText("Where it comes from"), "opened from Known")
 end
+
+-- skill-up colours
+local mace = recipe("Blacksmithing", "Copper Mace")
+W.eq(mace.skill, 15, "trainer skill of Copper Mace")
+W.eq(ns.Difficulty(mace, 1), "locked", "too low")
+W.eq(ns.Difficulty(mace, 15), "orange", "orange")
+W.eq(ns.Difficulty(mace, 55), "yellow", "yellow")
+W.eq(ns.Difficulty(mace, 75), "green", "green")
+W.eq(ns.Difficulty(mace, 95), "gray", "gray")
+
+-- shopping list adds up reagents
+db.ui.wanted = { [mace.spell] = true, [recipe("Blacksmithing", "Copper Axe").spell] = true }
+local list, n = ns.ShoppingList()
+W.eq(n, 2, "two wanted")
+W.eq(list[1][2], 12, "copper bars added up")
+W.slash("/recipes shopping")
+db.ui.wanted = {}
+W.slash("/recipes shopping")
+
+-- another character in the browser, then forgotten
+db.chars["Alt-Testrealm"] = { name = "Alt", realm = "Testrealm", profs = {
+  Alchemy = { rank = 100, recipes = { ["Elixir of Minor Defense"] = true } } } }
+ns.Rebuild()
+local set, rank = ns.LearnedHere("Alchemy", "Alt-Testrealm")
+W.ok(rank == 100 and ns.IsLearned(set, "Alchemy", recipe("Alchemy", "Elixir of Minor Defense")), "alt's recipes")
+W.eq(#ns.Characters(), 2, "two characters")
+W.eq(ns.FindCharacter("alt"), "Alt-Testrealm", "found by name")
+W.eq(ns.FindCharacter("testchar"), nil, "never the current character")
+W.slash("/recipes browse alchemy")
+W.slash("/recipes forget alt")
+W.click("Yes")
+W.eq(db.chars["Alt-Testrealm"], nil, "forgotten")
 
 W.slash("/recipes help")
 W.slash("/recipes tooltip")

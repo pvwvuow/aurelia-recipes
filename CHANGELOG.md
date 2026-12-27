@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.2.0
+
+### New
+- Character dropdown in the All Recipes browser: see what any of your alts has learned or can learn.
+- Skill-up colours (orange, yellow, green, grey) on the skill column, with the exact numbers in
+  the detail pane.
+- Trainer cost and vendor price of recipes.
+- Shopping list for wanted recipes (Wanted filter, or `/recipes shopping`).
+- `/recipes forget <character>` removes a deleted or renamed character.
+
+### Fixed
+- A Kit sync had again overwritten the taint-free Escape and confirm dialog and the in-window keys.
+- Wrong learn skill of 16 Blacksmithing recipes (for example Copper Mace is 15, not 30, and
+  Runed Copper Bracers is 90, not 65).
+- Removed the deprecated BKP "Impact" Shot and a deprecated recipe item on Elixir of Minor Fortitude.
+- A filtered Enchanting window could make a scan forget recipes.
+- Developer wording in drop notes.
+
 ## 1.1.0
 
 ### New

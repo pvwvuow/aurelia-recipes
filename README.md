@@ -19,6 +19,9 @@ every crafter asks: who knows this recipe, and who can make this item.
   drop, quest or reputation, with NPC, quest name, zone, coordinates and faction. Names are
   coloured by item quality (Epic is purple), hovering a recipe or item icon shows the real
   game tooltip, and shift-click links the item in chat
+- **Any alt in the browser**: pick a character to see what they learned or can learn
+- **Skill-up colours** (orange, yellow, green, grey), trainer cost and vendor price
+- **Shopping list**: the reagents for everything on your Wanted list
 - **Search** every recipe your characters know
 - **Professions overview**: skill and recipe count per character
 - Classic Era Enchanting included
@@ -35,6 +38,8 @@ every crafter asks: who knows this recipe, and who can make this item.
 | `/recipes find <name>` | which characters know a recipe |
 | `/recipes where <name>` | marks where a recipe comes from on the map |
 | `/recipes clear` | removes all map marks |
+| `/recipes shopping` | reagents for your Wanted recipes |
+| `/recipes forget <character>` | removes a deleted or renamed character |
 | `/recipes tooltip`, `/recipes minimap` | tooltip lines / minimap button on or off |
 
 **Key bindings** (Options > Keybindings > AddOns): open the window, search, clear marks.
@@ -42,7 +47,11 @@ With the mouse over the window: Up/Down, Page Up/Down, Home/End select, Enter sh
 Tab switches tabs, Ctrl+F searches, Esc closes.
 
 **Development:** `python3 tests/run.py` (needs `pip install lupa`). `Data_World.lua` is rebuilt with
-`tools/gen_world.py`.
+`tools/gen_world.py`; skill levels, skill-up colours and prices in `Data_Vanilla.lua` are
+corrected and filled in by `tools/update_data.py` (run it before `gen_world.py`).
+
+`Kit.lua` is copied in from addon-hub. Run the tests after every sync: an outdated copy there has
+overwritten fixes in this addon before.
 
 Open each profession window once per character and it is recorded.
 
@@ -76,6 +85,7 @@ The addon code is MIT licensed (see `LICENSE`).
 `Data_Vanilla.lua`, the Vanilla recipe database, is **GPL-3.0**: it is derived from the
 [CMaNGOS classic-db](https://github.com/cmangos/classic-db) database (GPL-3.0), with NPC
 zone coordinates and factions from [pfQuest](https://github.com/shagu/pfQuest) (MIT).
-Item and spell names and IDs are Blizzard's. `Data_World.lua` (NPCs,
+Skill-up levels come from the Classic Era client's SkillLineAbility table via
+[wago.tools](https://wago.tools). Item and spell names and IDs are Blizzard's. `Data_World.lua` (NPCs,
 quests, coordinates) comes from the same two sources and is also **GPL-3.0**. The data file keeps its own licence; it does
 not relicense the rest of the addon.

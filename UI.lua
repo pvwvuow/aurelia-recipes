@@ -12,6 +12,7 @@ local page = 1
 local browseProf, browseFilter, browseSource, selected, shownSelected, learnedSet, myRank
 local expanded = {}
 local itemsPending = false
+local browseChar -- whose learned recipes the browser shows; nil = the current character
 local requestedItems = {}
 
 local function Saved()
@@ -163,6 +164,47 @@ local function ToggleWanted(r)
   ns.Refresh()
 end
 
+-- shopping list --------------------------------------------------------------------------------
+-- Reagents of one craft of every wanted recipe, added up: { { id, need }, ... }, recipe count.
+function ns.ShoppingList()
+  local need, order, count = {}, {}, 0
+  local profs = {}
+  for prof in pairs(ns.vanilla) do profs[#profs + 1] = prof end
+  table.sort(profs)
+  for _, prof in ipairs(profs) do
+    for _, r in ipairs(ns.vanilla[prof]) do
+      if Wanted(r) then
+        count = count + 1
+        for _, reagent in ipairs(r.reagents or {}) do
+          local id = reagent[1]
+          if not need[id] then order[#order + 1] = id end
+          need[id] = (need[id] or 0) + (reagent[2] or 1)
+        end
+      end
+    end
+  end
+  local out = {}
+  for _, id in ipairs(order) do out[#out + 1] = { id, need[id] } end
+  return out, count
+end
+
+function ns.PrintShopping()
+  local list, count = ns.ShoppingList()
+  if count == 0 then
+    K.Print("nothing wanted yet - right-click a recipe in the window")
+    return
+  end
+  K.Print("reagents for one of each of " .. count .. " wanted recipes (you have / need):")
+  for _, e in ipairs(list) do
+    K.Print(format("  %s  %d / %d", ItemName(e[1]), ItemCount(e[1]) or 0, e[2]))
+  end
+end
+
+local DIFFICULTY = {
+  orange = { 1, 0.5, 0.25 }, yellow = { 1, 1, 0 }, green = { 0.25, 0.75, 0.25 }, gray = { 0.55, 0.55, 0.55 },
+  locked = { 0.95, 0.4, 0.35 },
+}
+
 -- map ------------------------------------------------------------------------------------------
 local function MarkBest(r)
   if not r then return end
@@ -265,10 +307,17 @@ local function DetailEntries(r)
   if QualityHex(q) and QualityLabel(q) then sub = sub .. "  |cff" .. QualityHex(q) .. QualityLabel(q) .. "|r" end
   add("|cff999999" .. sub .. "|r")
   local skill = "Requires skill " .. (r.skill or 0)
-  if myRank then skill = skill .. " (yours: " .. myRank .. ")" end
+  if myRank then skill = skill .. " (have: " .. myRank .. ")" end
   if myRank and (r.skill or 0) > myRank then skill = "|cfff2a659" .. skill .. "|r" end
   add(skill)
-  add(learned and "|cff80d080Learned on this character|r" or "|cfff28a8aNot learned on this character|r")
+  if r.gray then
+    add(format("Skill-up: |cffff8040%d|r  |cffffff00%d|r  |cff40bf40%d|r  |cff8c8c8c%d|r",
+      r.skill, r.yellow, math.floor((r.yellow + r.gray) / 2), r.gray))
+  end
+  if r.train then add("|cff999999Training cost:|r " .. K.Money(r.train)) end
+  if r.buy then add("|cff999999Vendor price:|r " .. K.Money(r.buy)) end
+  local whose = (browseChar and browseChar ~= ns.me) and K.Plain(ns.Label(browseChar)) or "this character"
+  add(learned and ("|cff80d080Learned on " .. whose .. "|r") or ("|cfff28a8aNot learned on " .. whose .. "|r"))
   local who = ns.WhoKnowsRecipe(browseProf, r)
   if #who > 0 then add("|cff999999Known by:|r " .. table.concat(who, ", ")) end
 
@@ -316,6 +365,18 @@ local function DetailEntries(r)
       local count = have and format("|cff%s%d / %d|r", have >= need and "80d080" or "f28a8a", have, need)
         or ("x" .. need)
       add(ItemName(reagent[1]) .. "  " .. count, { indent = 1, click = function() LinkItem(reagent[1]) end })
+    end
+  end
+  if browseFilter == "wanted" then
+    local list, n = ns.ShoppingList()
+    if n > 0 then
+      add(" ")
+      add("|cffe6c77aShopping list|r |cff999999(one of each of " .. n .. " wanted)|r")
+      for _, e in ipairs(list) do
+        local have = ItemCount(e[1]) or 0
+        add(format("%s  |cff%s%d / %d|r", ItemName(e[1]), have >= e[2] and "80d080" or "f28a8a", have, e[2]),
+          { indent = 1, click = function() LinkItem(e[1]) end })
+      end
     end
   end
   return out
@@ -510,11 +571,8 @@ local function UpdateBrowseRow(r, item)
   if item.spec then nameText = nameText .. " |cff888888(" .. item.spec .. ")|r" end
   r.name:SetText(nameText)
   r.skill:SetText(tostring(item.skill or 0))
-  if myRank and (item.skill or 0) > myRank and not learned then
-    r.skill:SetTextColor(0.95, 0.65, 0.4, 1)
-  else
-    r.skill:SetTextColor(C.dim[1], C.dim[2], C.dim[3], 1)
-  end
+  local c = DIFFICULTY[ns.Difficulty(item, myRank) or ""] or C.dim
+  r.skill:SetTextColor(c[1], c[2], c[3], 1)
   r.source:SetText(SourceSummary(item))
 end
 
@@ -535,7 +593,7 @@ end
 
 local function BrowseRows()
   local all = (ns.vanilla and ns.vanilla[browseProf]) or {}
-  learnedSet, myRank = ns.LearnedHere(browseProf)
+  learnedSet, myRank = ns.LearnedHere(browseProf, browseChar)
   local words = Words(ui.browseSearch:GetText())
   local rows, learnedCount = {}, 0
   for _, r in ipairs(all) do
@@ -769,7 +827,7 @@ function ns.Refresh()
   local chars, profs = ns.Recorded()
   local browse = page == 1
   itemsPending = false
-  for _, w in ipairs({ ui.browseSearch, ui.profSelect, ui.filterSelect, ui.sourceSelect, ui.hdrBrowse, ui.browseList, ui.panel, ui.credit }) do
+  for _, w in ipairs({ ui.browseSearch, ui.profSelect, ui.filterSelect, ui.sourceSelect, ui.charSelect, ui.hdrBrowse, ui.browseList, ui.panel, ui.credit }) do
     w:SetShown(browse)
   end
   ui.search:SetShown(page == 2)
@@ -784,6 +842,8 @@ function ns.Refresh()
   ui.empty:SetPoint("CENTER", browse and ui.browseList or ui.win, "CENTER", 0, 0)
   if browse then
     if not browseProf then browseProf = DefaultBrowseProf() end
+    if browseChar and not ns.db.chars[browseChar] then browseChar = nil end
+    ui.charSelect.Refresh()
     local rows, learnedCount, total = BrowseRows()
     browseRows = rows
     ui.browseList.SetData(rows)
@@ -921,6 +981,15 @@ local function Build()
     saved.source = v
     Rewind()
   end, 308)
+  ui.charSelect = K.Select(ui.win, 156, function()
+    local out = {}
+    for _, c in ipairs(ns.Characters()) do out[#out + 1] = { value = c.key, text = c.label } end
+    return out
+  end, function() return browseChar or ns.me end, function(v)
+    browseChar = v ~= ns.me and v or nil
+    Rewind()
+  end)
+  ui.charSelect:SetPoint("TOPLEFT", ui.win, "TOPLEFT", 712, -72)
   ui.browseSearch = K.Input(ui.win, 250, "Recipe, zone, NPC or quest", function(_, user)
     if user then ui.browseList.offset = 0 end
     ns.Refresh()
